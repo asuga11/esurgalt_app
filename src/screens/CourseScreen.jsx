@@ -186,7 +186,7 @@ function CourseDetails({ courseId, user, token, navigation }) {
           return (
             <Pressable key={lesson._id || index} accessibilityRole="button" accessibilityLabel={title}
               accessibilityState={{ disabled: !media }} disabled={!media}
-              onPress={() => navigation.navigate('Lesson', { title, media })}
+              onPress={() => navigation.navigate('Lesson', { title, media, courseId, lessonId: lesson._id })}
               className="min-h-[52px] flex-row items-center gap-3 border-b border-slate-100 py-2">
               <Ionicons name={media ? 'play-circle-outline' : canWatch ? 'videocam-off-outline' : 'lock-closed-outline'}
                 size={23} color={media ? '#3754bf' : '#64748b'} />

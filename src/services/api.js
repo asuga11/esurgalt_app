@@ -1,4 +1,5 @@
-export const SERVER_URL = (process.env.EXPO_PUBLIC_API_URL?.trim() || 'http://west.edu.mn:3000').replace(/\/+$/, '');
+const defaultServer = globalThis.location?.protocol === 'https:' ? globalThis.location.origin : 'http://west.edu.mn:3000';
+export const SERVER_URL = (process.env.EXPO_PUBLIC_API_URL?.trim() || defaultServer).replace(/\/+$/, '');
 const API_VERSION = '/api/v1';
 const REQUEST_TIMEOUT_MS = 15000;
 
@@ -215,7 +216,19 @@ const API = {
       'Сорилын мэдээлэл авахад алдаа гарлаа'
     ),
 
-  async getExamsByType(examType, token, signal) {
+  getExamResult: (examId, memberId, token, signal) =>
+    request(`/shalgaltdun/result/${normalizeId(examId)}/${normalizeId(memberId)}`, {
+      headers: createHeaders(token, false), signal,
+    }, 'Сорилын дүнг ачаалж чадсангүй.'),
+
+  async getExamTypes(token, signal) {
+    const response = await request('/shalgalt/groupType', { headers: createHeaders(token, false), signal }, 'Сорилын ангилал авахад алдаа гарлаа.');
+    const content = (response?.data ?? response)?.content;
+    if (!Array.isArray(content)) throw new Error('Сорилын ангиллын мэдээлэл буруу байна.');
+    return content.map((item) => item?.examType).filter((type) => typeof type === 'string' && type.trim());
+  },
+
+  async getExamsByType(examType, token, signal, onPage) {
     const exams = new Map();
     for (let page = 1; ; page += 1) {
       const response = await request(
@@ -232,6 +245,7 @@ const API = {
       }
       const pageCount = Number(data.pagination?.pageCount);
       if (!Number.isSafeInteger(pageCount) || page >= pageCount) return [...exams.values()];
+      if (page === 1) onPage?.([...exams.values()]);
     }
   },
 

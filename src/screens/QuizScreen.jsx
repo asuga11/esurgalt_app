@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
-import { usePreventRemove } from '@react-navigation/native';
-import { ActivityIndicator, AppState, Image, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useFocusEffect, usePreventRemove } from '@react-navigation/native';
+import { ActivityIndicator, AppState, Image, Platform, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useAuth } from '../context/AuthContext';
 import API, { SERVER_URL } from '../services/api';
@@ -9,6 +9,8 @@ import QuestionNavigator from '../components/QuestionNavigator';
 import InlineNotice from '../components/InlineNotice';
 import CustomButton from '../components/CustomButton';
 import ScreenWrapper from '../components/ScreenWrapper';
+import useQuizDrafts from '../context/useQuizDrafts';
+import { getQuizDeadline } from '../services/quizDrafts';
 
 const unwrap = (response) => response?.data || response || {};
 const getExam = (response) => {
@@ -56,7 +58,9 @@ const schoolName = (school) =>
 
 export default function QuizScreen({ route, navigation }) {
   const examId = route?.params?.examId;
-  return <QuizAttempt key={examId} examId={examId} navigation={navigation} />;
+  const { user } = useAuth();
+  const userId = user?._id || user?.id;
+  return <QuizAttempt key={`${userId}:${examId}`} examId={examId} navigation={navigation} />;
 }
 
 function QuizAttempt({ examId, navigation }) {
@@ -71,7 +75,11 @@ function QuizAttempt({ examId, navigation }) {
   const [error, setError] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const questionScroll = useRef(null);
-  const [drafts, setDrafts] = useState({});
+  const { drafts, ready: draftsReady, storageError, clearDrafts, updateDraft } = useQuizDrafts(examId, userId);
+  const [answerStatus, setAnswerStatus] = useState(null);
+  const [examResult, setExamResult] = useState(null);
+  const [resultError, setResultError] = useState('');
+  const [resultRetry, setResultRetry] = useState(0);
   const [leaveAction, setLeaveAction] = useState(null);
   const [questions, setQuestions] = useState({});
   const [questionError, setQuestionError] = useState(null);
@@ -118,8 +126,6 @@ function QuizAttempt({ examId, navigation }) {
       setQuestions({});
       setQuestionError(null);
       setRemainingSeconds(null);
-      deadline.current = null;
-      finishedByTimer.current = false;
       try {
         const [response] = await Promise.all([
           API.getExamById(examId, token, controller.signal),
@@ -157,6 +163,23 @@ function QuizAttempt({ examId, navigation }) {
   const examStatus = memberExam?.info?.examStatus || '';
   const isClosed = (memberExam?.shalgalt?.isActive ?? exam?.isActive) === false;
   const isWorking = examStatus === 'Ажиллаж байна';
+  const discardCompletedDrafts = useEffectEvent(clearDrafts);
+  useEffect(() => {
+    if (examStatus === 'Дууссан' && draftsReady && hasDrafts) discardCompletedDrafts();
+  }, [examStatus, draftsReady, hasDrafts]);
+  useEffect(() => {
+    if (examStatus !== 'Дууссан' || !examId || !userId || !token) return;
+    const controller = new AbortController();
+    setResultError('');
+    API.getExamResult(examId, userId, token, controller.signal).then((response) => {
+      const result = unwrap(response)?.shalgaltdun;
+      if (!result) throw new Error('Дүн одоогоор гараагүй байна.');
+      if (!controller.signal.aborted) setExamResult(result);
+    }).catch((reason) => {
+      if (!controller.signal.aborted) setResultError(reason.message);
+    });
+    return () => controller.abort();
+  }, [examStatus, examId, userId, token, resultRetry]);
   const progress = attempts.map((item) => questions[item._id] || item);
   const isAnswered = (item) => {
     const type = item.testsan_id?.testType;
@@ -166,7 +189,7 @@ function QuizAttempt({ examId, navigation }) {
   };
   const answeredCount = progress.filter(isAnswered).length;
   const answerableCount = progress.filter((item) => item.testsan_id?.testType !== 'Текст').length;
-  const answerDisabled = saving || remainingSeconds === 0;
+  const answerDisabled = !draftsReady || saving || remainingSeconds === 0;
 
   const loadQuestion = useCallback(async (id, signal) => {
     const question = await API.getExamQuestion(id, token, signal);
@@ -196,11 +219,13 @@ function QuizAttempt({ examId, navigation }) {
       const saved = await pendingAnswer.current;
       if (saved === false && !automatic) return;
       await API.finishExam(examId, memberId, token);
-      setDrafts({});
+      clearDrafts();
       setLeaveAction(null);
       setMemberExam((current) => ({ ...current, info: { ...current.info, examStatus: 'Дууссан' } }));
     } catch (reason) {
-      setError(reason?.message || 'Сорил дуусгахад алдаа гарлаа.');
+      const latest = await loadMemberExam().catch(() => null);
+      if (latest?.info?.examStatus === 'Дууссан') clearDrafts();
+      else setError(reason?.message || 'Сорил дуусгахад алдаа гарлаа. Дахин оролдоно уу.');
     } finally {
       finishing.current = false;
       setSaving(false);
@@ -210,11 +235,9 @@ function QuizAttempt({ examId, navigation }) {
   const expire = useEffectEvent(() => finishExam(true));
   const duration = memberExam?.info?.memberTime;
   useEffect(() => {
-    if (loading || !isWorking || duration == null || String(duration).trim() === '') return;
-    const milliseconds = Number(duration);
-    if (!Number.isFinite(milliseconds)) return;
-    const reportedDeadline = Date.now() + Math.max(0, milliseconds);
-    deadline.current = Math.min(deadline.current ?? reportedDeadline, reportedDeadline);
+    if (loading || !isWorking) return;
+    deadline.current = getQuizDeadline(deadline.current, duration, Date.now());
+    if (deadline.current === null) return;
 
     const sync = () => {
       const remaining = Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000));
@@ -234,8 +257,10 @@ function QuizAttempt({ examId, navigation }) {
     if (pendingAnswer.current || finishing.current || answerDisabled || !attemptId) return;
     setSaving(true);
     setError('');
+    setAnswerStatus({ id: attemptId, state: 'saving' });
     pendingAnswer.current = Promise.resolve().then(operation).then(async () => {
       if (clearDraft) updateDraft(attemptId, null);
+      setAnswerStatus({ id: attemptId, state: 'saved' });
       try {
         await loadQuestion(attemptId);
       } catch {
@@ -243,6 +268,7 @@ function QuizAttempt({ examId, navigation }) {
       }
       return true;
     }).catch((reason) => {
+      setAnswerStatus({ id: attemptId, state: 'failed' });
       setError(reason?.message || 'Хариултыг хадгалж чадсангүй.');
       return false;
     }).finally(() => {
@@ -386,15 +412,6 @@ function QuizAttempt({ examId, navigation }) {
     }, true);
   };
 
-  const updateDraft = (id, nextDraft) => {
-    setDrafts((current) => {
-      const next = { ...current };
-      if (nextDraft) next[id] = nextDraft;
-      else delete next[id];
-      return next;
-    });
-  };
-
   const changeText = (value) => updateDraft(attemptId, value === savedText ? null : { text: value });
   const changeOpenField = (id, value, savedValue) => {
     const fields = { ...answerValues };
@@ -402,6 +419,25 @@ function QuizAttempt({ examId, navigation }) {
     else fields[id] = value;
     updateDraft(attemptId, Object.keys(fields).length ? { fields } : null);
   };
+
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS !== 'web' || !isWorking) return;
+
+    const handleKeyDown = (event) => {
+      const key = event.key.toLowerCase();
+      const hasModifier = event.ctrlKey || event.metaKey;
+      const opensDevTools = (event.ctrlKey && event.shiftKey) || (event.metaKey && event.altKey);
+      const blocked = ['f5', 'f11', 'f12'].includes(key) ||
+        (hasModifier && ['r', 's', 'p', 'u'].includes(key)) ||
+        (opensDevTools && ['i', 'j', 'c'].includes(key)) ||
+        (event.ctrlKey && event.metaKey && key === 'f');
+
+      if (blocked) event.preventDefault();
+    };
+
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isWorking]));
 
   usePreventRemove(isWorking && (hasDrafts || saving), ({ data }) => {
     if (saving || pendingAnswer.current) {
@@ -425,12 +461,23 @@ function QuizAttempt({ examId, navigation }) {
     setActiveIndex(index);
   };
 
+  const exitButton = (
+    <TouchableOpacity
+      accessibilityRole="button"
+      onPress={() => navigation.goBack()}
+      className="mt-2 min-h-[48px] items-center justify-center px-4"
+    >
+      <Text className="text-sm font-semibold text-brand-800">Сорилоос гарах</Text>
+    </TouchableOpacity>
+  );
+
   if (loading) {
     return (
-      <ScreenWrapper>
+      <ScreenWrapper headerHidden>
         <View className="items-center">
           <ActivityIndicator size="large" color="#3754bf" />
           <Text className="mt-3 text-slate-600">Сорил ачаалж байна...</Text>
+          {exitButton}
         </View>
       </ScreenWrapper>
     );
@@ -438,19 +485,20 @@ function QuizAttempt({ examId, navigation }) {
 
   if (error && !exam) {
     return (
-      <ScreenWrapper scroll>
+      <ScreenWrapper headerHidden scroll>
         <View className="rounded-3xl border border-rose-200 bg-white p-6">
           <Text className="text-xl font-extrabold text-slate-900">Сорил нээгдсэнгүй</Text>
           <Text className="mt-2 text-rose-700">{error}</Text>
           <CustomButton title="Дахин ачаалах" onPress={() => setReloading((value) => value + 1)} />
         </View>
+        {exitButton}
       </ScreenWrapper>
     );
   }
 
   if (!memberExam) {
     return (
-      <ScreenWrapper scroll>
+      <ScreenWrapper headerHidden scroll>
         <View className="rounded-[28px] border border-line bg-white p-6 shadow-card">
           <View className="h-14 w-14 items-center justify-center rounded-2xl bg-brand-100">
             <Ionicons name="document-text-outline" size={28} color="#3754bf" />
@@ -467,13 +515,14 @@ function QuizAttempt({ examId, navigation }) {
           {isClosed && <Text className="mt-4 font-bold text-amber-800">Сорил одоогоор хаалттай байна.</Text>}
           <CustomButton title="Сорилд бүртгүүлэх" onPress={handleRegister} loading={joining} disabled={isClosed} />
         </View>
+        {exitButton}
       </ScreenWrapper>
     );
   }
 
   if (examStatus === 'Хуваарилсан') {
     return (
-      <ScreenWrapper scroll>
+      <ScreenWrapper headerHidden scroll>
         <View className="rounded-[28px] border border-line bg-white p-6 shadow-card">
           <View className="h-14 w-14 items-center justify-center rounded-2xl bg-brand-100">
             <Ionicons name="checkmark-circle-outline" size={30} color="#3754bf" />
@@ -495,17 +544,29 @@ function QuizAttempt({ examId, navigation }) {
           {isClosed && <Text className="mt-4 font-bold text-amber-800">Сорил одоогоор хаалттай байна.</Text>}
           <CustomButton title="Сорил эхлүүлэх" onPress={handleStart} loading={starting} disabled={isClosed} />
         </View>
+        {exitButton}
       </ScreenWrapper>
     );
   }
 
   if (examStatus === 'Дууссан') {
     return (
-      <ScreenWrapper scroll>
+      <ScreenWrapper headerHidden scroll>
         <View className="items-center rounded-[28px] border border-emerald-200 bg-white p-7 shadow-card">
           <Ionicons name="checkmark-done-circle" size={58} color="#059669" />
           <Text className="mt-4 text-2xl font-extrabold text-slate-900">Сорил дууссан</Text>
           <Text className="mt-2 text-center leading-6 text-slate-600">Таны хариулт хадгалагдсан байна.</Text>
+          {examResult ? (
+            <View className="mt-4 gap-2">
+              <Text className="font-bold text-ink">Авсан оноо {examResult.onooZuvHariu ?? '—'} / {examResult.onooNiitTest ?? '—'}</Text>
+              <Text className="text-slate-600">Зөв хариулсан {examResult.tooZuvHariu ?? '—'} / {examResult.niitTest ?? '—'}</Text>
+            </View>
+          ) : resultError ? (
+            <>
+              <InlineNotice message={resultError} />
+              <CustomButton title="Дүн дахин ачаалах" variant="outline" onPress={() => setResultRetry((value) => value + 1)} />
+            </>
+          ) : <Text className="mt-3 text-slate-600">Дүн ачаалж байна…</Text>}
           <CustomButton title="Сорилын жагсаалт" variant="outline" onPress={() => navigation.navigate('QuizList', undefined, { pop: true })} />
         </View>
       </ScreenWrapper>
@@ -514,11 +575,12 @@ function QuizAttempt({ examId, navigation }) {
 
   if (!isWorking) {
     return (
-      <ScreenWrapper scroll>
+      <ScreenWrapper headerHidden scroll>
         <View className="rounded-3xl border border-amber-200 bg-amber-50 p-5">
           <Text className="font-bold text-amber-900">Сорилын төлөв: {examStatus}</Text>
           <CustomButton title="Төлөв шинэчлэх" variant="outline" onPress={() => setReloading((value) => value + 1)} />
         </View>
+        {exitButton}
       </ScreenWrapper>
     );
   }
@@ -542,8 +604,9 @@ function QuizAttempt({ examId, navigation }) {
       </View>
   );
   return (
-    <ScreenWrapper scroll pinnedHeader={pinnedHeader} scrollRef={questionScroll}>
+    <ScreenWrapper headerHidden scroll pinnedHeader={pinnedHeader} scrollRef={questionScroll}>
       <InlineNotice message={error} />
+      <InlineNotice message={storageError ? 'Нооргийг төхөөрөмж дээр хадгалах боломжгүй байна. Хариултаа серверт хадгална уу.' : ''} />
 
       {attempts.length > 0 && (
         <QuestionNavigator current={activeIndex} blocked={saving} onSelect={selectQuestion}
@@ -564,7 +627,15 @@ function QuizAttempt({ examId, navigation }) {
         <View className="mt-3 rounded-[24px] border border-line bg-white p-4">
           <View className="mb-4 flex-row flex-wrap items-center justify-between gap-2">
             <Text className="rounded-full bg-brand-50 px-3 py-1.5 text-xs font-bold text-brand-700">{questionType || 'Даалгавар'}</Text>
-            {!!draft && <Text className="text-xs font-bold text-amber-800">Хадгалаагүй ноорог</Text>}
+            {answerStatus?.id === attemptId && answerStatus.state === 'saving' ? (
+              <Text accessibilityLiveRegion="polite" className="text-xs font-bold text-slate-600">Хадгалж байна…</Text>
+            ) : !!draft ? (
+              <Text accessibilityLiveRegion="polite" className="text-xs font-bold text-amber-800">Хадгалаагүй ноорог</Text>
+            ) : answerStatus?.id === attemptId && answerStatus.state === 'failed' ? (
+              <Text accessibilityLiveRegion="polite" className="text-xs font-bold text-rose-700">Хадгалж чадсангүй. Дахин оролдоно уу.</Text>
+            ) : isAnswered(currentQuestion) && (
+              <Text accessibilityLiveRegion="polite" className="text-xs font-bold text-emerald-700">Хадгалагдсан</Text>
+            )}
           </View>
           <Text className="text-lg font-bold leading-7 text-slate-900">{plainText(currentQuestion.testsan_id?.question || 'Асуултын текст олдсонгүй')}</Text>
           {extractImageUris(currentQuestion.testsan_id?.question).map((uri, index) => (
@@ -669,6 +740,7 @@ function QuizAttempt({ examId, navigation }) {
       )}
 
       <CustomButton title="Сорил дуусгах" variant="danger" onPress={() => setConfirming(true)} loading={saving} />
+      {exitButton}
       {confirming && (
         <ConfirmDialog title="Сорилыг дуусгах уу?"
           message={hasDrafts ? 'Хадгалаагүй ноорог байна. Зөвхөн хадгалсан хариулт илгээгдэнэ.' : 'Хадгалсан хариултыг илгээнэ.'}
@@ -677,7 +749,7 @@ function QuizAttempt({ examId, navigation }) {
       )}
       {leaveAction && (
         <ConfirmDialog title="Сорилоос гарах уу?"
-          message="Хадгалаагүй нооргууд устах бөгөөд сорилын хугацаа үргэлжилнэ."
+          message={storageError ? 'Сорилын хугацаа үргэлжилнэ. Хадгалаагүй ноорог алдагдаж болзошгүй.' : 'Сорилын хугацаа үргэлжилнэ. Ноорог энэ төхөөрөмж дээр үлдэнэ.'}
           cancelLabel="Сорилдоо үлдэх" confirmLabel="Сорилоос гарах" onCancel={() => setLeaveAction(null)}
           onConfirm={() => { setLeaveAction(null); navigation.dispatch(leaveAction); }} />
       )}

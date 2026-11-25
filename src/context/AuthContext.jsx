@@ -1,11 +1,44 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AppState, Platform } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
 import { jwtDecode } from 'jwt-decode';
 import API from '../services/api';
+import { removeUserQuizDrafts } from './useQuizDrafts';
 
 const AuthContext = createContext();
 const SESSION_KEY = 'esurgalt.session';
 const LEGACY_KEYS = ['user', 'token'];
+const PROFILE_KEY = 'esurgalt.profile';
+const TOKEN_KEY = 'esurgalt.session-token';
+const profileStorage = Platform.OS === 'web' ? {
+  get: async () => sessionStorage.getItem(PROFILE_KEY),
+  set: async (value) => sessionStorage.setItem(PROFILE_KEY, value),
+  remove: async () => sessionStorage.removeItem(PROFILE_KEY),
+} : {
+  get: () => AsyncStorage.getItem(PROFILE_KEY),
+  set: (value) => AsyncStorage.setItem(PROFILE_KEY, value),
+  remove: () => AsyncStorage.removeItem(PROFILE_KEY),
+};
+const tokenStorage = Platform.OS === 'web' ? {
+  get: async () => sessionStorage.getItem(TOKEN_KEY),
+  set: async (token) => sessionStorage.setItem(TOKEN_KEY, token),
+  remove: async () => sessionStorage.removeItem(TOKEN_KEY),
+} : {
+  get: () => SecureStore.getItemAsync(TOKEN_KEY),
+  set: (token) => SecureStore.setItemAsync(TOKEN_KEY, token),
+  remove: () => SecureStore.deleteItemAsync(TOKEN_KEY),
+};
+
+async function saveSession(user, token) {
+  await profileStorage.set(JSON.stringify(user));
+  await tokenStorage.set(token);
+  await AsyncStorage.multiRemove([SESSION_KEY, ...LEGACY_KEYS]);
+}
+
+async function removeSession() {
+  await Promise.all([tokenStorage.remove(), profileStorage.remove(), AsyncStorage.multiRemove([SESSION_KEY, ...LEGACY_KEYS])]);
+}
 
 const pickUser = (response) => {
   const data = response?.data ?? response;
@@ -45,9 +78,13 @@ export function AuthProvider({ children }) {
     let active = true;
     async function restore() {
       try {
-        const stored = await AsyncStorage.getItem(SESSION_KEY);
+        const [protectedToken, profileJson, stored] = await Promise.all([
+          tokenStorage.get(), profileStorage.get(), AsyncStorage.getItem(SESSION_KEY),
+        ]);
         let saved;
-        if (stored) {
+        if (protectedToken && profileJson) {
+          saved = { token: protectedToken, user: JSON.parse(profileJson) };
+        } else if (stored) {
           saved = JSON.parse(stored);
         } else {
           const entries = Object.fromEntries(await AsyncStorage.multiGet(LEGACY_KEYS));
@@ -57,9 +94,10 @@ export function AuthProvider({ children }) {
         const claims = readClaims(saved?.token);
         const profile = pickUser(saved?.user);
         if (claims && profile && String(claims.id) === String(profile._id || profile.id)) {
+          if (!protectedToken || !profileJson) await saveSession(profile, saved.token);
           if (active) publish({ user: profile, token: saved.token });
         } else {
-          await AsyncStorage.multiRemove([SESSION_KEY, ...LEGACY_KEYS]);
+          await removeSession();
         }
       } catch {
         // If storage is unavailable, the user can still open the sign-in form.
@@ -70,6 +108,29 @@ export function AuthProvider({ children }) {
     restore();
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    const token = session?.token;
+    const expiresAt = readClaims(token)?.exp * 1000;
+    if (!token || !Number.isFinite(expiresAt)) return;
+    let timeout;
+    const check = () => {
+      clearTimeout(timeout);
+      const remaining = expiresAt - Date.now();
+      if (remaining > 0) {
+        timeout = setTimeout(check, Math.min(remaining, 2_147_483_647));
+      } else {
+        queueWrite(async () => {
+          if (sessionRef.current?.token !== token) return;
+          publish(null);
+          await removeSession();
+        }).catch(() => {});
+      }
+    };
+    check();
+    const subscription = AppState.addEventListener('change', (state) => { if (state === 'active') check(); });
+    return () => { clearTimeout(timeout); subscription.remove(); };
+  }, [session?.token]);
 
   const login = async (email, password) => {
     const response = await API.login(email, password);
@@ -83,15 +144,16 @@ export function AuthProvider({ children }) {
     }
 
     await queueWrite(async () => {
-      await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ user, token }));
+      await saveSession(user, token);
       publish({ user, token });
     });
   };
 
   const logout = async () => {
     await queueWrite(async () => {
-      await AsyncStorage.multiRemove([SESSION_KEY, ...LEGACY_KEYS]);
+      const user = sessionRef.current?.user;
       publish(null);
+      await Promise.all([removeSession(), removeUserQuizDrafts(user?._id || user?.id)]);
     });
   };
 
@@ -101,7 +163,7 @@ export function AuthProvider({ children }) {
       const current = sessionRef.current;
       if (!token || current?.token !== token) return;
       const next = { ...current, user: { ...current.user, ...changes } };
-      await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ user: next.user, token }));
+      await profileStorage.set(JSON.stringify(next.user));
       if (sessionRef.current === current) publish(next);
     });
   };

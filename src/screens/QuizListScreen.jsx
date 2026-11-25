@@ -7,10 +7,14 @@ import CollectionState from '../components/CollectionState';
 import FormInput from '../components/FormInput';
 import BottomNavigationBar from '../components/BottomNavigationBar';
 import ScreenWrapper from '../components/ScreenWrapper';
+import InlineNotice from '../components/InlineNotice';
 import { useAuth } from '../context/AuthContext';
+import { useLearningActivity } from '../context/LearningActivityContext';
 import API from '../services/api';
 
 const EXAM_TYPE = 'ЭЕШ-ын сорил';
+const statusLabels = { 'Хуваарилсан': 'Эхлэх', 'Ажиллаж байна': 'Үргэлжлүүлэх', 'Дууссан': 'Дүн харах' };
+const newestFirst = (a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0);
 
 const formatDate = (value) => {
   if (!value) return '';
@@ -27,22 +31,44 @@ const formatDate = (value) => {
 
 export default function QuizListScreen({ navigation }) {
   const { token } = useAuth();
+  const { exams: myExams, refresh } = useLearningActivity();
+  const [types, setTypes] = useState([EXAM_TYPE]);
+  const [category, setCategory] = useState(EXAM_TYPE);
+  const [typeError, setTypeError] = useState(false);
   const [exams, setExams] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const [query, setQuery] = useState('');
+  const [subject, setSubject] = useState('');
   const [retry, setRetry] = useState(0);
   const loadExams = () => setRetry((value) => value + 1);
+  useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
+  useFocusEffect(useCallback(() => {
+    const controller = new AbortController();
+    API.getExamTypes(token, controller.signal).then((items) => {
+      if (controller.signal.aborted) return;
+      const next = [...new Set([EXAM_TYPE, ...items])];
+      setTypes(next);
+      setCategory((current) => next.includes(current) ? current : EXAM_TYPE);
+      setTypeError(false);
+    }).catch(() => {
+      if (!controller.signal.aborted) setTypeError(true);
+    });
+    return () => controller.abort();
+  }, [token, retry]));
+
   useFocusEffect(useCallback(() => {
     const controller = new AbortController();
     setLoading(true);
+    setExams([]);
     setError('');
-    API.getExamsByType(EXAM_TYPE, token, controller.signal)
+    const showItems = (items) => {
+      if (!controller.signal.aborted) setExams(items.sort(newestFirst));
+    };
+    API.getExamsByType(category, token, controller.signal, showItems)
       .then((items) => {
-        if (!controller.signal.aborted) {
-          setExams(items.sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0)));
-        }
+        showItems(items);
       })
       .catch((error) => {
         if (!controller.signal.aborted) setError(error.message);
@@ -51,11 +77,14 @@ export default function QuizListScreen({ navigation }) {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [token, retry]));
+  }, [category, token, retry]));
 
-  const terms = query.trim().toLocaleLowerCase('mn').split(/\s+/).filter(Boolean);
+  const subjects = [...new Set(exams.map((exam) => exam.lessonName?.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'mn'));
+  const myStatuses = new Map((myExams || []).map((entry) => [String(entry.shalgalt?._id), entry.info?.examStatus]));
+  const terms = query.normalize('NFKC').trim().toLocaleLowerCase('mn').split(/\s+/).filter(Boolean);
   const filtered = exams.filter(({ name, lessonName }) =>
-    terms.every((term) => `${name || ''} ${lessonName || ''}`.toLocaleLowerCase('mn').includes(term))
+    (!subject || lessonName?.trim() === subject) &&
+    terms.every((term) => `${name || ''} ${lessonName || ''}`.normalize('NFKC').toLocaleLowerCase('mn').includes(term))
   );
 
   return (
@@ -63,7 +92,18 @@ export default function QuizListScreen({ navigation }) {
       scroll
       bottomBar={<BottomNavigationBar active="quiz" navigation={navigation} />}
     >
-      <PageIntro title="ЭЕШ-ын сорил" icon="document-text-outline" />
+      <PageIntro title="Сорилууд" icon="document-text-outline" />
+      <FilterChoices label="Сорилын ангилал" options={types} value={category} onChange={(value) => {
+        if (value === category) return;
+        setExams([]);
+        setLoading(true);
+        setCategory(value);
+        setSubject('');
+      }} />
+      <InlineNotice message={typeError ? 'Бусад ангиллыг ачаалж чадсангүй.' : ''} />
+      {typeError && <Pressable accessibilityRole="button" onPress={loadExams} className="mb-2 min-h-[44px] justify-center">
+        <Text className="font-bold text-brand-700">Ангилал дахин ачаалах</Text>
+      </Pressable>}
 
       <Pressable accessibilityRole="button" accessibilityLabel="QR код уншуулах"
         onPress={() => navigation.navigate('QRScanner')}
@@ -75,40 +115,45 @@ export default function QuizListScreen({ navigation }) {
         <Ionicons name="arrow-forward" size={19} color="#2b459f" />
       </Pressable>
 
-      {!loading && !error && exams.length > 0 && (
+      {exams.length > 0 && (
         <View className="mb-3">
           <FormInput icon="search-outline" label="Сорил хайх" value={query} onChangeText={setQuery} placeholder="Нэр эсвэл хичээлээр хайх" />
+          {subjects.length > 0 && <FilterChoices label="Хичээл" options={['', ...subjects]} value={subject} onChange={setSubject} />}
           <Text accessibilityLiveRegion="polite" className="text-sm font-semibold text-slate-600">
-            {filtered.length} / {exams.length} сорил
+            {filtered.length} / {exams.length} сорил{loading ? ' · Үргэлжлүүлэн ачаалж байна…' : ''}
           </Text>
         </View>
       )}
-      {loading ? (
-        <CollectionState state="loading" title="ЭЕШ-ын сорил ачаалж байна…" />
-      ) : error ? (
+      {error && (
         <CollectionState state="error" title="Сорил ачаалж чадсангүй" detail={error} action={loadExams} />
-      ) : exams.length === 0 ? (
-        <CollectionState state="empty" title="Одоогоор ЭЕШ-ын сорил алга"
+      )}
+      {loading && !exams.length ? (
+        <CollectionState state="loading" title={`${category} ачаалж байна…`} />
+      ) : !error && exams.length === 0 ? (
+        <CollectionState state="empty" title="Энэ ангилалд одоогоор сорил алга"
           actionLabel="Шинэчилж шалгах" action={loadExams} />
-      ) : filtered.length === 0 ? (
+      ) : !loading && !error && filtered.length === 0 ? (
         <CollectionState state="empty" title="Хайлттай тохирох сорил олдсонгүй"
-          actionLabel="Хайлт арилгах" action={() => setQuery('')} />
+          actionLabel="Шүүлтүүр арилгах" action={() => { setQuery(''); setSubject(''); }} />
       ) : (
         <View className="gap-3">
           {filtered.map((exam) => {
             const date = formatDate(exam?.examDate);
+            const status = myStatuses.get(String(exam._id));
+            const actionLabel = status === 'Дууссан' || status === 'Ажиллаж байна' ? statusLabels[status]
+              : exam.isActive === false ? 'Хаалттай' : statusLabels[status] || 'Бүртгүүлэх';
             return (
               <Pressable
                 key={exam?._id}
                 accessibilityRole="button"
-                accessibilityLabel={exam.name || 'ЭЕШ-ын сорил'}
+                accessibilityLabel={`${exam.name || category}. ${actionLabel}`}
                 onPress={() => navigation.navigate('Quiz', { examId: exam?._id })}
                 className="rounded-[22px] border border-line bg-white p-4 active:bg-brand-50"
               >
                 <View className="flex-row items-start justify-between gap-3">
                   <View className="min-w-0 flex-1">
                     <Text className="text-lg font-extrabold text-ink">
-                      {exam?.name || 'ЭЕШ-ын сорил'}
+                      {exam?.name || category}
                     </Text>
                     {!!exam?.lessonName && (
                       <Text className="mt-1 text-sm font-semibold text-brand-700">
@@ -136,7 +181,7 @@ export default function QuizListScreen({ navigation }) {
                 <View className="mt-3 flex-row">
                   <Text className={`rounded-full px-2.5 py-1 text-xs font-bold ${exam.isActive === false
                     ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-900'}`}>
-                    {exam.isActive === false ? 'Хаалттай' : 'Нээлттэй'}
+                    {actionLabel}
                   </Text>
                 </View>
               </Pressable>
@@ -146,5 +191,21 @@ export default function QuizListScreen({ navigation }) {
       )}
 
     </ScreenWrapper>
+  );
+}
+
+function FilterChoices({ label, options, value, onChange }) {
+  return (
+    <View className="mb-4">
+      <Text className="mb-1 text-sm font-bold text-slate-700">{label}</Text>
+      <View accessibilityRole="radiogroup" accessibilityLabel={label} className="flex-row flex-wrap gap-2">
+        {options.map((option) => (
+          <Pressable key={option} accessibilityRole="radio" accessibilityState={{ checked: option === value }}
+            onPress={() => onChange(option)} className={`min-h-[44px] justify-center rounded-2xl px-3 ${option === value ? 'bg-brand-950' : 'border border-line bg-white'}`}>
+            <Text className={`text-sm font-bold ${option === value ? 'text-white' : 'text-slate-700'}`}>{option || 'Бүгд'}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
   );
 }

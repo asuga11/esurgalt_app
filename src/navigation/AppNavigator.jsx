@@ -137,7 +137,7 @@ export default function AppNavigator() {
             <Stack.Screen
               name="Quiz"
               component={QuizScreen}
-              options={{ title: 'Сорил' }}
+              options={{ headerShown: false, title: 'Сорил' }}
             />
           </Stack.Navigator>
         </LearningActivityProvider>

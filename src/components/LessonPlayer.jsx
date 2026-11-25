@@ -3,14 +3,44 @@ import { Linking, Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { StatusBar } from 'expo-status-bar';
-import { useEvent } from 'expo';
+import { useEvent, useEventListener } from 'expo';
 import { VideoView, useVideoPlayer } from 'expo-video';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import CustomButton from './CustomButton';
 import YoutubePlayer from './YoutubePlayer';
+import { useAuth } from '../context/AuthContext';
 
-function DirectVideo({ uri, onError }) {
-  const player = useVideoPlayer(uri);
+function DirectVideo({ uri, progressKey, onError }) {
+  const player = useVideoPlayer(uri, (instance) => { instance.timeUpdateEventInterval = 5; });
   const { status } = useEvent(player, 'statusChange', { status: player.status });
+  const [resumeAt, setResumeAt] = useState(null);
+  const restored = useRef(false);
+  const lastSavedAt = useRef(0);
+
+  useEffect(() => {
+    if (!progressKey) return;
+    let active = true;
+    AsyncStorage.getItem(progressKey).then((value) => {
+      if (active) setResumeAt(Number(value) || 0);
+    }).catch(() => { if (active) setResumeAt(0); });
+    return () => { active = false; };
+  }, [progressKey]);
+
+  useEffect(() => {
+    if (status !== 'readyToPlay' || resumeAt === null || restored.current) return;
+    restored.current = true;
+    if (player.currentTime < 2 && resumeAt > 0 && resumeAt < player.duration - 5) {
+      player.currentTime = resumeAt;
+      lastSavedAt.current = resumeAt;
+    }
+  }, [player, resumeAt, status]);
+
+  useEventListener(player, 'timeUpdate', ({ currentTime }) => {
+    if (!progressKey || !restored.current || Math.abs(currentTime - lastSavedAt.current) < 4) return;
+    lastSavedAt.current = currentTime;
+    const position = player.duration - currentTime <= 5 ? 0 : currentTime;
+    AsyncStorage.setItem(progressKey, String(position)).catch(() => {});
+  });
 
   useEffect(() => {
     if (status === 'error') onError();
@@ -23,9 +53,14 @@ function DirectVideo({ uri, onError }) {
 }
 
 export default function LessonPlayer({ route, navigation }) {
-  const { media, title = 'Хичээл' } = route.params ?? {};
+  const { media, title = 'Хичээл', courseId, lessonId } = route.params ?? {};
+  const { user } = useAuth();
+  const userId = user?._id || user?.id;
+  const progressKey = userId && courseId && lessonId
+    ? `lesson-position:${[userId, courseId, lessonId].map(encodeURIComponent).join(':')}` : null;
   const [full, setFull] = useState(false);
   const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
   const root = useRef(null);
   const isVideo = media?.kind === 'youtube' || media?.kind === 'video';
 
@@ -125,12 +160,15 @@ export default function LessonPlayer({ route, navigation }) {
             ? 'min-h-0 flex-1 bg-black'
             : 'mx-auto mt-3 aspect-video w-full max-w-[960px] bg-black'}>
             {media.kind === 'youtube'
-              ? <YoutubePlayer videoId={media.id} title={title} onError={onPlaybackError} />
-              : <DirectVideo uri={media.url} onError={onPlaybackError} />}
+              ? <YoutubePlayer key={retry} videoId={media.id} title={title} onError={onPlaybackError} />
+              : <DirectVideo key={retry} uri={media.url} progressKey={progressKey} onError={onPlaybackError} />}
           </View>
         )}
 
         {!!error && <Text accessibilityRole="alert" className="px-4 py-2 text-rose-300">{error}</Text>}
+        {!!error && isVideo && <CustomButton title="Видео дахин ачаалах" variant="outline" compact
+          onPress={() => { setError(''); setRetry((value) => value + 1); }} />}
+        {!media?.url && <Text className="px-4 py-3 text-white">Энэ хичээлд үзэх холбоос алга.</Text>}
         {!full && media?.url && (
           <View className="mx-auto w-full max-w-[440px] px-4 pt-2">
             <CustomButton title={media.kind === 'youtube' ? 'YouTube дээр нээх' : 'Холбоосоор нээх'}
