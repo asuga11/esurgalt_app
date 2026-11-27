@@ -40,10 +40,12 @@ async function removeSession() {
   await Promise.all([tokenStorage.remove(), profileStorage.remove(), AsyncStorage.multiRemove([SESSION_KEY, ...LEGACY_KEYS])]);
 }
 
-const pickUser = (response) => {
+const isLearnerRole = (role) => role === 'suragch' || role === 'Student';
+
+const pickUser = (response, role) => {
   const data = response?.data ?? response;
-  const profile = data?.suragch ?? data?.user ?? data;
-  return profile?._id || profile?.id ? profile : null;
+  const profile = (role === 'Student' ? data?.student : data?.suragch) ?? data?.user ?? data;
+  return profile?._id || profile?.id ? { ...profile, role } : null;
 };
 
 function readClaims(token) {
@@ -92,7 +94,8 @@ export function AuthProvider({ children }) {
         }
 
         const claims = readClaims(saved?.token);
-        const profile = pickUser(saved?.user);
+        const role = claims?.role || saved?.user?.role || 'suragch';
+        const profile = isLearnerRole(role) ? pickUser(saved?.user, role) : null;
         if (claims && profile && String(claims.id) === String(profile._id || profile.id)) {
           if (!protectedToken || !profileJson) await saveSession(profile, saved.token);
           if (active) publish({ user: profile, token: saved.token });
@@ -132,20 +135,23 @@ export function AuthProvider({ children }) {
     return () => { clearTimeout(timeout); subscription.remove(); };
   }, [session?.token]);
 
-  const login = async (email, password) => {
-    const response = await API.login(email, password);
+  const login = async (identifier, password, role = 'suragch') => {
+    if (!isLearnerRole(role)) throw new Error('Нэвтрэх төрлөө сонгоно уу.');
+    const response = await API.login(identifier, password, role);
     const token = response?.token || response?.accessToken || response?.data?.token || response?.data?.accessToken;
     const claims = readClaims(token);
     if (!claims) throw new Error('Нэвтрэх мэдээлэл хүчингүй байна.');
+    if (claims.role && claims.role !== role) throw new Error('Бүртгэлдээ тохирох нэвтрэх төрлийг сонгоно уу.');
 
-    const user = pickUser(await API.getStudentById(claims.id, token));
+    const user = pickUser(await API.getStudentById(claims.id, token, role), role);
     if (!user || String(user._id || user.id) !== String(claims.id)) {
       throw new Error('Хэрэглэгчийн мэдээлэл олдсонгүй.');
     }
 
     await queueWrite(async () => {
-      await saveSession(user, token);
-      publish({ user, token });
+      const profile = { ...user, name: user.name || claims.name };
+      await saveSession(profile, token);
+      publish({ user: profile, token });
     });
   };
 
@@ -162,7 +168,7 @@ export function AuthProvider({ children }) {
     return queueWrite(async () => {
       const current = sessionRef.current;
       if (!token || current?.token !== token) return;
-      const next = { ...current, user: { ...current.user, ...changes } };
+      const next = { ...current, user: { ...current.user, ...changes, role: current.user.role } };
       await profileStorage.set(JSON.stringify(next.user));
       if (sessionRef.current === current) publish(next);
     });
@@ -170,8 +176,10 @@ export function AuthProvider({ children }) {
 
   const refreshUser = async () => {
     if (!session) throw new Error('Дахин нэвтэрнэ үү.');
-    const freshUser = pickUser(await API.getStudentById(session.user._id || session.user.id, session.token));
-    if (!freshUser) throw new Error('Хэрэглэгчийн мэдээлэл олдсонгүй.');
+    const id = session.user._id || session.user.id;
+    const role = session.user.role;
+    const freshUser = pickUser(await API.getStudentById(id, session.token, role), role);
+    if (!freshUser || String(freshUser._id || freshUser.id) !== String(id)) throw new Error('Хэрэглэгчийн мэдээлэл олдсонгүй.');
     await updateUser(freshUser);
     return freshUser;
   };

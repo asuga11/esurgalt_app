@@ -33,8 +33,7 @@ export default function ResetPasswordScreen({ route, navigation }) {
   };
 
   return (
-    <AccountForm title="Нууц үг шинэчлэх" icon="lock-closed-outline"
-      description="Имэйлээр ирсэн холбоос эсвэл кодоо ашиглана уу." onSubmit={reset} submitLabel="Нууц үг шинэчлэх">
+    <AccountForm description="Имэйлээр ирсэн холбоос эсвэл кодоо ашиглана уу." onSubmit={reset} submitLabel="Нууц үг шинэчлэх">
       {({ pending, clearError, submit }) => (
         <>
           <FormInput label="Сэргээх холбоос эсвэл код" value={resetLink} autoCapitalize="none" editable={!pending}

@@ -20,3 +20,8 @@ export function getQuizDeadline(previousDeadline, duration, now) {
   const reportedDeadline = now + Math.max(0, milliseconds);
   return Math.min(previousDeadline ?? reportedDeadline, reportedDeadline);
 }
+
+export function readQuizDeadline(raw) {
+  const deadline = Number(raw);
+  return Number.isSafeInteger(deadline) && deadline > 0 ? deadline : null;
+}

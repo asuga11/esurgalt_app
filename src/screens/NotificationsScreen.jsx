@@ -1,9 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import colors from '../ui/colors.cjs';
+import { Platform, Pressable, View } from 'react-native';
+import { Text } from '../ui/Typography';
 import { useFocusEffect } from '@react-navigation/native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import Ionicons from '../ui/Ionicons';
 import ScreenWrapper from '../components/ScreenWrapper';
-import PageIntro from '../components/PageIntro';
 import ChoiceTabs from '../components/ChoiceTabs';
 import CollectionState from '../components/CollectionState';
 import CustomButton from '../components/CustomButton';
@@ -21,13 +22,16 @@ export default function NotificationsScreen({ navigation }) {
   const open = (entry) => {
     markRead(entry.id);
     if (Platform.OS === 'web') document.activeElement?.blur?.();
-    if (entry.kind === 'exam') navigation.navigate('Quiz', { examId: entry.targetId });
+    if (entry.kind === 'exam') navigation.navigate('Quiz', {
+      examId: entry.targetId,
+      view: entry.view === 'result' || entry.title === 'Сорил дууссан' ? 'result' : undefined,
+    });
     else navigation.navigate('Course', { courseId: entry.targetId });
   };
 
   return (
     <ScreenWrapper scroll>
-      <PageIntro title="Мэдэгдэл" description={unread ? `${unread} уншаагүй мэдэгдэл` : 'Сорил болон сургалтын мэдээлэл'} icon="notifications-outline" />
+      {unread > 0 && <Text className="mb-3 text-sm font-semibold text-slate-600">{unread} уншаагүй мэдэгдэл</Text>}
       {entries.length > 0 && <ChoiceTabs label="Мэдэгдэл шүүх" options={filters} value={filter} onChange={setFilter} />}
       {unread > 0 && (
         <Pressable accessibilityRole="button" onPress={markAllRead}
@@ -53,7 +57,7 @@ export default function NotificationsScreen({ navigation }) {
               onPress={() => open(entry)}
               className={`mb-2 flex-row items-center gap-3 rounded-2xl border p-3 ${entry.read ? 'border-line bg-white' : 'border-brand-200 bg-brand-50'}`}>
               <View className="h-10 w-10 items-center justify-center rounded-[14px] bg-brand-50">
-                <Ionicons name={entry.kind === 'exam' ? 'document-text-outline' : 'book-outline'} size={21} color="#2b459f" />
+                <Ionicons name={entry.kind === 'exam' ? 'document-text-outline' : 'book-outline'} size={21} color={colors.brand[800]} />
               </View>
               <View className="min-w-0 flex-1">
                 <Text className="font-extrabold text-ink">{entry.title}</Text>

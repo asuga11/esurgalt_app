@@ -1,6 +1,8 @@
 import React, { useCallback, useRef } from 'react';
-import { ActivityIndicator, Image, Platform, Text, View } from 'react-native';
-import { NavigationContainer, useFocusEffect } from '@react-navigation/native';
+import colors from '../ui/colors.cjs';
+import { ActivityIndicator, Image, Platform, View } from 'react-native';
+import { Text, useTypeface } from '../ui/Typography';
+import { DefaultTheme, NavigationContainer, useFocusEffect } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import { useAuth } from '../context/AuthContext';
@@ -23,6 +25,14 @@ import TrainingScreen from '../screens/TrainingScreen';
 import QuizListScreen from '../screens/QuizListScreen';
 
 const Stack = createNativeStackNavigator();
+const navigationTheme = {
+  ...DefaultTheme,
+  colors: {
+    ...DefaultTheme.colors,
+    primary: colors.brand[700], background: colors.canvas, card: colors.surface,
+    text: colors.ink, border: colors.line,
+  },
+};
 
 function WebScreenLayout({ children }) {
   const region = useRef(null);
@@ -34,6 +44,7 @@ function WebScreenLayout({ children }) {
       const heading = root.querySelector('h1, [role="heading"]');
       const target = heading || root;
       target.setAttribute('tabindex', '-1');
+      target.style.outline = 'none';
       target.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
@@ -49,7 +60,7 @@ const screenLayout = Platform.OS === 'web'
 function LoadingScreen() {
   return (
     <View className="flex-1 items-center justify-center bg-canvas">
-      <ActivityIndicator size="large" color="#3754bf" />
+      <ActivityIndicator size="large" color={colors.brand[700]} />
       <Text className="mt-3 text-sm font-semibold text-slate-500">
         Түр хүлээнэ үү...
       </Text>
@@ -60,22 +71,12 @@ function LoadingScreen() {
 const commonOptions = {
   orientation: 'portrait_up',
   headerStyle: {
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.surface,
   },
-  headerTintColor: '#182641',
+  headerTintColor: colors.ink,
   headerShadowVisible: true,
   headerBackButtonDisplayMode: 'minimal',
-  headerTitleStyle: {
-    fontWeight: '800',
-  },
 };
-
-const authenticatedOptions = ({ navigation, route }) => ({
-  ...commonOptions,
-  headerRight: route.name !== 'Quiz' && route.name !== 'Lesson'
-    ? () => <HeaderActions navigation={navigation} currentRoute={route.name} />
-    : undefined,
-});
 
 const homeOptions = {
   title: 'E-Surgalt',
@@ -87,12 +88,20 @@ const homeOptions = {
 
 export default function AppNavigator() {
   const { isAuthenticated, loading, user, token } = useAuth();
+  const titleFont = useTypeface('extrabold');
   const memberId = user?._id || user?.id;
+  const screenOptions = { ...commonOptions, headerTitleStyle: titleFont ? { fontFamily: titleFont } : { fontWeight: '800' } };
+  const authenticatedOptions = ({ navigation, route }) => ({
+    ...screenOptions,
+    headerRight: route.name !== 'Quiz' && route.name !== 'Lesson'
+      ? () => <HeaderActions navigation={navigation} currentRoute={route.name} />
+      : undefined,
+  });
 
   if (loading) return <LoadingScreen />;
 
   return (
-    <NavigationContainer key={isAuthenticated ? 'authenticated' : 'guest'}>
+    <NavigationContainer key={isAuthenticated ? 'authenticated' : 'guest'} theme={navigationTheme}>
       {isAuthenticated ? (
         <LearningActivityProvider key={memberId} memberId={memberId} token={token}>
           <Stack.Navigator initialRouteName="Main" screenOptions={authenticatedOptions} screenLayout={screenLayout}>
@@ -105,7 +114,7 @@ export default function AppNavigator() {
             <Stack.Screen
               name="Training"
               component={TrainingScreen}
-              options={{ title: 'Сургалт' }}
+              options={{ title: 'Сургалтууд' }}
             />
             <Stack.Screen name="Course" component={CourseScreen} options={{ title: 'Сургалт' }} />
             <Stack.Screen name="Lesson" component={LessonPlayer} options={{ headerShown: false, title: 'Хичээл' }} />
@@ -122,12 +131,12 @@ export default function AppNavigator() {
             <Stack.Screen
               name="EditProfile"
               component={EditProfileScreen}
-              options={{ title: 'Профайл засах' }}
+              options={{ title: 'Мэдээлэл засах' }}
             />
             <Stack.Screen
               name="Verification"
               component={VerificationScreen}
-              options={{ title: 'И-мэйл баталгаажуулах' }}
+              options={{ title: 'Имэйл баталгаажуулах' }}
             />
             <Stack.Screen
               name="QRScanner"
@@ -142,16 +151,16 @@ export default function AppNavigator() {
           </Stack.Navigator>
         </LearningActivityProvider>
       ) : (
-        <Stack.Navigator initialRouteName="Login" screenOptions={commonOptions} screenLayout={screenLayout}>
+        <Stack.Navigator initialRouteName="Login" screenOptions={screenOptions} screenLayout={screenLayout}>
           <Stack.Screen
             name="Login"
             component={LoginScreen}
-            options={{ headerShown: false }}
+            options={{ title: 'Сурагч нэвтрэх' }}
           />
           <Stack.Screen
             name="Register"
             component={RegisterScreen}
-            options={{ title: 'Бүртгүүлэх' }}
+            options={{ title: 'Сурагчийн бүртгэл' }}
           />
           <Stack.Screen
             name="ForgotPassword"
@@ -161,7 +170,7 @@ export default function AppNavigator() {
           <Stack.Screen
             name="Verification"
             component={VerificationScreen}
-            options={{ title: 'И-мэйл баталгаажуулах' }}
+            options={{ title: 'Имэйл баталгаажуулах' }}
           />
           <Stack.Screen
             name="ResetPassword"

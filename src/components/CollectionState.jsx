@@ -1,6 +1,8 @@
 import React from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import colors from '../ui/colors.cjs';
+import { ActivityIndicator, View } from 'react-native';
+import { Text } from '../ui/Typography';
+import Ionicons from '../ui/Ionicons';
 import CustomButton from './CustomButton';
 
 export default function CollectionState({ state, title, detail, action, actionLabel = 'Дахин ачаалах' }) {
@@ -8,10 +10,10 @@ export default function CollectionState({ state, title, detail, action, actionLa
   return (
     <View className={`mb-3 items-center rounded-[24px] border bg-white px-5 py-6 ${error ? 'border-rose-200' : 'border-line'}`}>
       {state === 'loading' ? (
-        <ActivityIndicator size="large" color="#3754bf" />
+        <ActivityIndicator size="large" color={colors.brand[700]} />
       ) : (
         <View className={`h-12 w-12 items-center justify-center rounded-[17px] ${error ? 'bg-rose-50' : 'bg-brand-50'}`}>
-            <Ionicons name={error ? 'alert-circle-outline' : 'folder-open-outline'} size={25} color={error ? '#be123c' : '#3754bf'} />
+            <Ionicons name={error ? 'alert-circle-outline' : 'folder-open-outline'} size={25} color={error ? '#be123c' : colors.brand[700]} />
           </View>
       )}
       <Text accessibilityRole={error ? 'alert' : undefined} accessibilityLiveRegion="polite"

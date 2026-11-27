@@ -20,8 +20,7 @@ export default function VerificationScreen({ navigation }) {
   };
 
   return (
-    <AccountForm title="Имэйл баталгаажуулах" icon="shield-checkmark-outline"
-      description="Имэйлээр ирсэн баталгаажуулах кодоо оруулна уу." onSubmit={verify} submitLabel="Баталгаажуулах">
+    <AccountForm description="Имэйлээр ирсэн баталгаажуулах кодоо оруулна уу." onSubmit={verify} submitLabel="Баталгаажуулах">
       {({ pending, clearError, submit }) => (
         <FormInput label="Баталгаажуулах код" value={code} autoCapitalize="none" autoComplete="one-time-code"
           onChangeText={(value) => { setCode(value); clearError(); }} editable={!pending}

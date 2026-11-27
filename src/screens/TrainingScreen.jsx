@@ -1,15 +1,18 @@
 import React, { useCallback, useState } from 'react';
-import { Image, Pressable, Text, View } from 'react-native';
+import colors from '../ui/colors.cjs';
+import { Image, Pressable, View } from 'react-native';
+import { Text } from '../ui/Typography';
 import { useFocusEffect } from '@react-navigation/native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import Ionicons from '../ui/Ionicons';
 import ScreenWrapper from '../components/ScreenWrapper';
 import BottomNavigationBar from '../components/BottomNavigationBar';
 import ChoiceTabs from '../components/ChoiceTabs';
 import CourseCatalog from '../components/CourseCatalog';
-import PageIntro from '../components/PageIntro';
 import CollectionState from '../components/CollectionState';
-import { useAuth } from '../context/AuthContext';
-import API, { SERVER_URL } from '../services/api';
+import CustomButton from '../components/CustomButton';
+import { useLearningActivity } from '../context/LearningActivityContext';
+import { SERVER_URL } from '../services/api';
+import { hasCourseAccess } from '../services/courses';
 
 const trainingTabs = [['all', 'Бүх сургалт'], ['mine', 'Миний сургалт']];
 
@@ -27,7 +30,6 @@ export default function TrainingScreen({ navigation, route }) {
 
   return (
     <ScreenWrapper scroll bottomBar={<BottomNavigationBar active="training" navigation={navigation} />}>
-      <PageIntro title="Сургалтууд" icon="book-outline" />
       <ChoiceTabs label="Сургалтын жагсаалт" options={trainingTabs} value={tab} onChange={setTab} />
       {tab === 'all' ? (
         <CourseCatalog onSelect={openCourse} query={query} setQuery={setQuery}
@@ -40,39 +42,24 @@ export default function TrainingScreen({ navigation, route }) {
 }
 
 function MemberCourses({ onSelect, onBrowse }) {
-  const { user, token } = useAuth();
-  const memberId = user?._id || user?.id;
-  const [request, setRequest] = useState({ status: 'loading', courses: [], error: '' });
-  const [retry, setRetry] = useState(0);
+  const { courses, loading, courseError, refresh } = useLearningActivity();
+  useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
 
-  useFocusEffect(useCallback(() => {
-    const controller = new AbortController();
-    setRequest({ status: 'loading', courses: [], error: '' });
-    API.getMemberCourses(memberId, token, controller.signal).then((response) => {
-      const courses = (response?.data ?? response)?.surgaltuud;
-      if (!Array.isArray(courses)) throw new Error('Сургалтын мэдээлэл буруу байна.');
-      if (!controller.signal.aborted) {
-        setRequest({ status: 'ready', courses: courses.filter((item) => item?.surgalt?._id), error: '' });
-      }
-    }).catch((error) => {
-      if (!controller.signal.aborted) setRequest({ status: 'error', courses: [], error: error.message });
-    });
-    return () => controller.abort();
-  }, [memberId, token, retry]));
+  if (!courses?.length) {
+    if (loading) return <CollectionState state="loading" title="Сургалт ачаалж байна…" />;
+    if (courseError) return <CollectionState state="error" title="Сургалтыг ачаалж чадсангүй" action={() => refresh()} />;
+    return <CollectionState state="empty" title="Бүртгүүлсэн сургалт алга"
+      actionLabel="Бүх сургалт үзэх" action={onBrowse} />;
+  }
 
   return (
     <>
-      {request.status === 'loading' && <CollectionState state="loading" title="Сургалт ачаалж байна…" />}
-      {request.status === 'error' && (
-        <CollectionState state="error" title="Сургалтыг ачаалж чадсангүй" detail={request.error}
-          action={() => setRetry((value) => value + 1)} />
-      )}
-      {request.status === 'ready' && !request.courses.length && (
-        <CollectionState state="empty" title="Бүртгүүлсэн сургалт алга"
-          actionLabel="Бүх сургалт үзэх" action={onBrowse} />
-      )}
-      {request.courses.map(({ surgalt: course, suraltsagch }) => {
-        const active = suraltsagch?.status === 'Худалдаж авсан';
+      {courseError && <View className="mb-3 rounded-xl2 border border-amber-200 bg-amber-50 p-3">
+        <Text accessibilityLiveRegion="polite" className="font-semibold text-amber-900">Сүүлд ачаалсан жагсаалтыг харуулж байна.</Text>
+        <CustomButton title="Дахин шалгах" variant="outline" compact onPress={() => refresh()} />
+      </View>}
+      {courses.map(({ surgalt: course, suraltsagch }) => {
+        const active = hasCourseAccess(course, suraltsagch);
         return (
           <View key={course._id} className="mb-3 overflow-hidden rounded-2xl border border-line bg-white">
             <Pressable accessibilityRole="button" accessibilityLabel={course.name || 'Сургалт'}
@@ -82,7 +69,7 @@ function MemberCourses({ onSelect, onBrowse }) {
                 <Image source={{ uri: SERVER_URL + '/upload/lms/' + encodeURIComponent(course.photo) }} className="h-14 w-14 rounded-xl bg-brand-50" />
               ) : (
                 <View className="h-14 w-14 items-center justify-center rounded-xl bg-brand-100">
-                  <Ionicons name="book-outline" size={24} color="#3754bf" />
+                  <Ionicons name="book-outline" size={24} color={colors.brand[700]} />
                 </View>
               )}
               <View className="flex-1">

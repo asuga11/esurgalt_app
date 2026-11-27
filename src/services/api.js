@@ -1,5 +1,6 @@
-const defaultServer = globalThis.location?.protocol === 'https:' ? globalThis.location.origin : 'http://west.edu.mn:3000';
-export const SERVER_URL = (process.env.EXPO_PUBLIC_API_URL?.trim() || defaultServer).replace(/\/+$/, '');
+import { readQuizMember } from './quizEnrollment.js';
+
+export const SERVER_URL = (process.env.EXPO_PUBLIC_API_URL?.trim() || 'https://west.edu.mn').replace(/\/+$/, '');
 const API_VERSION = '/api/v1';
 const REQUEST_TIMEOUT_MS = 15000;
 
@@ -98,14 +99,14 @@ const API = {
       'Шинэ сурагч үүсгэхэд алдаа гарлаа'
     ),
 
-  getStudentById: (id, token = null) =>
+  getStudentById: (id, token = null, role = 'suragch') =>
     request(
-      `/suragch/${normalizeId(id, 'Сурагчийн ID')}`,
+      `/${role === 'Student' ? 'students' : 'suragch'}/${normalizeId(id, 'Хэрэглэгчийн ID')}`,
       {
         method: 'GET',
         headers: createHeaders(token),
       },
-      'Сурагчийн мэдээлэл авахад алдаа гарлаа'
+      'Хэрэглэгчийн мэдээлэл авахад алдаа гарлаа'
     ),
 
   updateStudentById: (id, updateData, token = null) =>
@@ -119,20 +120,23 @@ const API = {
       'Сурагчийн мэдээлэл засахад алдаа гарлаа'
     ),
 
-  login: (email, password) =>
-    request(
-      '/suragch/login',
+  login: (identifier, password, role = 'suragch') => {
+    const university = role === 'Student';
+    const loginName = university ? identifier.trim() : normalizeEmail(identifier);
+    return request(
+      university ? '/students/login' : '/suragch/login',
       {
         method: 'POST',
         headers: createHeaders(),
         body: JSON.stringify({
-          email: normalizeEmail(email),
-          loginName: normalizeEmail(email),
+          email: loginName,
+          loginName,
           password,
         }),
       },
       'Нэвтрэх хүсэлт амжилтгүй боллоо'
-    ),
+    );
+  },
 
   register: (formData) =>
     request(
@@ -273,6 +277,27 @@ const API = {
     return exams;
   },
 
+  async getQuizMember(examId, memberId, token, signal) {
+    let lookupError;
+    try {
+      const member = readQuizMember(await API.getMemberExam(examId, memberId, token, signal));
+      if (member) return member;
+    } catch (error) {
+      if (signal?.aborted || error.status === 401 || error.status === 403) throw error;
+      lookupError = error;
+    }
+
+    const exams = await API.getMemberExamList(memberId, token, signal).catch((error) => {
+      if (!lookupError && error.status === 404) return [];
+      throw error;
+    });
+    const registered = exams.find((entry) => String(entry?.shalgalt?._id ?? entry?.shalgalt?.id) === String(examId));
+    if (!registered) return null;
+    const member = readQuizMember(registered);
+    if (member) return member;
+    throw lookupError || new Error('Сорилын бүртгэлийн төлөвийг ачаалж чадсангүй.');
+  },
+
   async getExamQuestion(attemptId, token, signal) {
     const response = await request(
       `/shalgaltdun/${normalizeId(attemptId, 'Даалгаврын ID')}`,
@@ -314,6 +339,12 @@ const API = {
     if (!course?._id) throw new Error('Сургалтын мэдээлэл олдсонгүй.');
     return course;
   },
+
+  getLearningCourse: (courseId, token, signal) =>
+    request(`/surgalt/${normalizeId(courseId, 'Сургалтын ID')}/learn`, {
+      headers: createHeaders(token, false),
+      signal,
+    }, 'Хичээлүүдийг ачаалж чадсангүй.'),
 
   requestCourseAccess: (courseId, member, token) =>
     request(`/surgalt/addMember/${normalizeId(courseId, 'Сургалтын ID')}`, {

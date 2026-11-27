@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import colors from '../ui/colors.cjs';
+import { Pressable, View } from 'react-native';
+import { Text } from '../ui/Typography';
+import Ionicons from '../ui/Ionicons';
 
 export default function QuestionNavigator({ questions, current, blocked, onSelect }) {
   const [open, setOpen] = useState(false);
@@ -10,7 +12,7 @@ export default function QuestionNavigator({ questions, current, blocked, onSelec
       <Pressable accessibilityRole="button" accessibilityLabel="Асуултын жагсаалт" accessibilityState={{ expanded: open }}
         onPress={() => setOpen((value) => !value)} className="min-h-[46px] flex-row items-center justify-between gap-2">
         <Text className="flex-1 font-bold text-slate-900">Асуулт {currentNumber} / {questions.length}</Text>
-        <Ionicons name={open ? 'chevron-up' : 'grid-outline'} size={18} color="#2b459f" />
+        <Ionicons name={open ? 'chevron-up' : 'grid-outline'} size={18} color={colors.brand[800]} />
       </Pressable>
       {open && (
         <View className="flex-row flex-wrap gap-2 pb-3">

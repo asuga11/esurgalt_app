@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import colors from '../ui/colors.cjs';
+import { View } from 'react-native';
+import { Text, TextInput } from '../ui/Typography';
+import Ionicons from '../ui/Ionicons';
 
 export default function FormInput({
   label,
@@ -22,10 +24,10 @@ export default function FormInput({
   return (
     <View className={compact ? "mb-2" : "mb-4"}>
       <Text className={compact ? "mb-1 text-sm font-semibold text-slate-700" : "mb-2 text-sm font-semibold text-slate-700"}>{label}</Text>
-      <View className={`flex-row items-center rounded-[16px] border ${focused ? 'border-brand-600 bg-white' : 'border-line bg-canvas'} ${compact ? "min-h-[44px]" : "min-h-[52px]"}`}>
+      <View className={`flex-row items-center rounded-xl border bg-white ${focused ? 'border-brand-500' : 'border-line'} ${compact ? "min-h-[44px]" : "min-h-[50px]"}`}>
         {!!icon && (
           <View pointerEvents="none" className="pl-3">
-            <Ionicons name={icon} size={19} color={focused ? '#2b459f' : '#64748b'} />
+            <Ionicons name={icon} size={19} color={focused ? colors.brand[800] : '#64748b'} />
           </View>
         )}
         <TextInput

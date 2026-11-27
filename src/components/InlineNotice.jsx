@@ -1,6 +1,7 @@
 import React from 'react';
-import { Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { View } from 'react-native';
+import { Text } from '../ui/Typography';
+import Ionicons from '../ui/Ionicons';
 
 export default function InlineNotice({ message, success = false }) {
   if (!message) return null;

@@ -1,13 +1,13 @@
 import React, { useRef, useState } from 'react';
 import { usePreventRemove } from '@react-navigation/native';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Text } from '../ui/Typography';
 import { useAuth } from '../context/AuthContext';
 import API from '../services/api';
 import ConfirmDialog from '../components/ConfirmDialog';
 import CustomButton from '../components/CustomButton';
 import FormInput from '../components/FormInput';
 import InlineNotice from '../components/InlineNotice';
-import PageIntro from '../components/PageIntro';
 import ScreenWrapper from '../components/ScreenWrapper';
 
 export default function EditProfileScreen({ navigation }) {
@@ -86,7 +86,6 @@ export default function EditProfileScreen({ navigation }) {
   return (
     <ScreenWrapper scroll>
       <View className="mx-auto w-full max-w-[620px] rounded-[26px] border border-line bg-white p-4 shadow-card">
-        <PageIntro title="Мэдээлэл засах" icon="create-outline" />
 
         <FormInput editable={!loading} label="Овог" value={form.lastname} onChangeText={(v) => setField('lastname', v)} placeholder="Овог" />
         <FormInput editable={!loading} label="Нэр" value={form.firstname} onChangeText={(v) => setField('firstname', v)} placeholder="Нэр" />

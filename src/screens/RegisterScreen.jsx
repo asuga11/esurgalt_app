@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Text, TouchableOpacity, View } from 'react-native';
+import { TouchableOpacity, View } from 'react-native';
+import { Text } from '../ui/Typography';
 import { useAuth } from '../context/AuthContext';
 import API from '../services/api';
 import CustomButton from '../components/CustomButton';
 import FormInput from '../components/FormInput';
 import CollectionState from '../components/CollectionState';
 import InlineNotice from '../components/InlineNotice';
-import PageIntro from '../components/PageIntro';
 import ScreenWrapper from '../components/ScreenWrapper';
 
 const LOCATION_OPTIONS = {
@@ -347,7 +347,6 @@ export default function RegisterScreen({ navigation }) {
   return (
     <ScreenWrapper scroll>
       <View className="mx-auto w-full max-w-[620px] rounded-[26px] border border-line bg-white p-4 shadow-card">
-        <PageIntro title="Сурагчийн бүртгэл" icon="person-add-outline" />
         <FormInput editable={!loading && !status?.success} label="Овог" value={form.lastname} onChangeText={(v) => setField('lastname', v)} placeholder="Овог" />
         <FormInput editable={!loading && !status?.success} label="Нэр" value={form.firstname} onChangeText={(v) => setField('firstname', v)} placeholder="Нэр" />
         <FormInput editable={!loading && !status?.success} label="Хүйс" value={form.gender} onChangeText={(v) => setField('gender', v)} placeholder="Эрэгтэй / Эмэгтэй" />

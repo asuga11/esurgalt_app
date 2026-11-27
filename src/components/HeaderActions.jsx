@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { Image, Platform, Pressable, Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import colors from '../ui/colors.cjs';
+import { Image, Platform, Pressable, View } from 'react-native';
+import { Text } from '../ui/Typography';
+import Ionicons from '../ui/Ionicons';
 import { useAuth } from '../context/AuthContext';
 import { useLearningActivity } from '../context/LearningActivityContext';
 
@@ -42,7 +44,7 @@ export default function HeaderActions({ navigation, currentRoute }) {
       <Pressable accessibilityRole="button" accessibilityLabel={unread ? `Мэдэгдэл, ${unread} уншаагүй` : 'Мэдэгдэл'}
         aria-current={notificationsSelected ? 'page' : undefined} onPress={() => open('Notifications')}
         className={`relative h-11 w-11 items-center justify-center rounded-full ${notificationsSelected ? 'bg-brand-100' : 'bg-slate-100 active:bg-brand-100'}`}>
-        <Ionicons name={notificationsSelected || unread ? 'notifications' : 'notifications-outline'} size={21} color="#2b459f" />
+        <Ionicons name={notificationsSelected || unread ? 'notifications' : 'notifications-outline'} size={21} color={colors.brand[800]} />
         {unread > 0 && (
           <Text className="absolute right-0 top-0 min-w-[18px] rounded-full border border-white bg-rose-700 px-0.5 text-center text-[10px] font-bold leading-4 text-white">
             {unread}

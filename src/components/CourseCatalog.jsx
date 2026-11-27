@@ -1,7 +1,9 @@
 import React, { useCallback, useState } from 'react';
-import { Image, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import colors from '../ui/colors.cjs';
+import { Image, Pressable, View, useWindowDimensions } from 'react-native';
+import { Text } from '../ui/Typography';
 import { useFocusEffect } from '@react-navigation/native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import Ionicons from '../ui/Ionicons';
 import API, { SERVER_URL } from '../services/api';
 import CollectionState from './CollectionState';
 import FormInput from './FormInput';
@@ -21,13 +23,13 @@ function CourseCard({ course, onSelect, wide }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={course.name || 'Сургалтын дэлгэрэнгүй'}
       onPress={() => onSelect(course._id)}
-      className={`mb-3 overflow-hidden rounded-[22px] border border-line bg-white active:bg-brand-50 ${wide ? '' : 'flex-row items-center gap-3 p-3'}`}>
+      className={`mb-3 overflow-hidden rounded-2xl border border-line bg-white active:bg-brand-50 ${wide ? '' : 'flex-row items-center gap-3 p-3'}`}>
       <View className={`items-center justify-center overflow-hidden bg-brand-50 ${wide ? 'aspect-video w-full' : 'h-20 w-[94px] rounded-[15px]'}`}>
         {course.photo && failedPhoto !== course.photo ? (
           <Image source={{ uri: SERVER_URL + '/upload/lms/' + encodeURIComponent(course.photo) }}
             resizeMode="cover" onError={() => setFailedPhoto(course.photo)} className="absolute inset-0 h-full w-full" />
         ) : (
-          <Ionicons name="library-outline" size={wide ? 36 : 26} color="#2b459f" />
+          <Ionicons name="library-outline" size={wide ? 36 : 26} color={colors.brand[800]} />
         )}
       </View>
       <View className={`min-w-0 flex-1 ${wide ? 'p-4' : '' }`}>
@@ -108,8 +110,8 @@ export default function CourseCatalog({ onSelect, query, setQuery, priceFilter, 
             {priceFilters.map(([value, label]) => (
               <Pressable key={value} accessibilityRole="button" accessibilityLabel={'Үнэ: ' + label}
                 accessibilityState={{ selected: priceFilter === value }} onPress={() => setPriceFilter(value)}
-                className={`min-h-[44px] justify-center rounded-xl border px-3 py-2 ${priceFilter === value ? 'border-brand-700 bg-brand-950' : 'border-line bg-white'}`}>
-                <Text className={`font-semibold ${priceFilter === value ? 'text-white' : 'text-slate-800'}`}>{label}</Text>
+                className={`min-h-[44px] justify-center rounded-xl border px-3 py-2 ${priceFilter === value ? 'border-brand-200 bg-brand-100' : 'border-line bg-white'}`}>
+                <Text className={`font-semibold ${priceFilter === value ? 'text-brand-800' : 'text-slate-800'}`}>{label}</Text>
               </Pressable>
             ))}
           </View>

@@ -18,7 +18,7 @@ export default function ForgotPasswordScreen({ navigation }) {
   };
 
   return (
-    <AccountForm title="Нууц үг сэргээх" icon="mail-outline" description="Бүртгэлтэй имэйл хаягаа оруулна уу."
+    <AccountForm description="Бүртгэлтэй имэйл хаягаа оруулна уу."
       onSubmit={sendRequest} submitLabel="Илгээх">
       {({ pending, clearError, submit }) => (
         <FormInput label="Имэйл хаяг" value={email} placeholder="ner@example.mn"

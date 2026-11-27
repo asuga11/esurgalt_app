@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Image, Text, View } from 'react-native';
+import { Image, View } from 'react-native';
+import { Text } from '../ui/Typography';
 import { useAuth } from '../context/AuthContext';
 import ConfirmDialog from '../components/ConfirmDialog';
 import CustomButton from '../components/CustomButton';
@@ -32,6 +33,7 @@ export default function ProfileScreen({ navigation }) {
   const [notice, setNotice] = useState(null);
   const [askLogout, setAskLogout] = useState(false);
   const [failedImage, setFailedImage] = useState(null);
+  const university = user?.role === 'Student';
   const verified = user?.secretToken === 'Баталгаажсан' || user?.isVerified === true;
 
   const run = async (kind, action) => {
@@ -49,33 +51,33 @@ export default function ProfileScreen({ navigation }) {
   };
 
   const imageUrl = typeof user?.image === 'string' && /^https?:\/\//i.test(user.image) ? user.image : null;
-  const name = display(user?.butenNer) || [display(user?.lastname), display(user?.firstname)].filter(Boolean).join(' ');
+  const name = display(user?.butenNer) || [display(user?.lastname), display(user?.firstname)].filter(Boolean).join(' ') || display(user?.name);
   const initials = [display(user?.lastname)[0], display(user?.firstname)[0]].filter(Boolean).join('') || '?';
 
   return (
     <ScreenWrapper scroll bottomBar={<BottomNavigationBar navigation={navigation} />}>
-      <View className="overflow-hidden rounded-[26px] border border-line bg-white">
-        <View className="flex-row items-center gap-3 bg-brand-950 px-4 py-5">
+      <View className="overflow-hidden rounded-2xl border border-line bg-white shadow-card">
+        <View className="flex-row items-center gap-3 border-b border-brand-100 bg-brand-50 px-4 py-5">
           {imageUrl && imageUrl !== failedImage ? (
             <Image source={{ uri: imageUrl }} onError={() => setFailedImage(imageUrl)} className="h-16 w-16 rounded-[20px] bg-white" />
           ) : (
-            <View className="h-16 w-16 items-center justify-center rounded-[20px] bg-brand-600">
+            <View className="h-16 w-16 items-center justify-center rounded-2xl bg-brand-700">
               <Text className="text-xl font-extrabold text-white">{initials}</Text>
             </View>
           )}
           <View className="min-w-0 flex-1">
-            <Text accessibilityRole="header" className="text-xl font-extrabold text-white">{name || 'Миний профайл'}</Text>
-            {!!user?.email && <Text className="mt-1 text-sm text-brand-100">{display(user.email)}</Text>}
-            <Text className={`mt-1 text-xs font-semibold ${verified ? 'text-emerald-200' : 'text-amber-200'}`}>
-              {verified ? 'Имэйл баталгаажсан' : 'Имэйл баталгаажаагүй'}
+            {!!name && <Text className="text-xl font-extrabold text-ink">{name}</Text>}
+            {!!user?.email && <Text className="mt-1 text-sm text-slate-700">{display(user.email)}</Text>}
+            <Text className={`mt-1 text-xs font-semibold ${university ? 'text-brand-800' : verified ? 'text-emerald-800' : 'text-amber-900'}`}>
+              {university ? 'Оюутан' : verified ? 'Имэйл баталгаажсан' : 'Имэйл баталгаажаагүй'}
             </Text>
           </View>
         </View>
-        <View className="gap-2 p-3">
-        <CustomButton title="Мэдээлэл засах" compact onPress={() => navigation.navigate('EditProfile')} />
-        {!verified && <CustomButton title="Имэйл баталгаажуулах" variant="outline" compact
-          onPress={() => navigation.navigate('Verification')} />}
-        </View>
+        {!university && <View className="gap-2 p-3">
+          <CustomButton title="Мэдээлэл засах" compact onPress={() => navigation.navigate('EditProfile')} />
+          {!verified && <CustomButton title="Имэйл баталгаажуулах" variant="outline" compact
+            onPress={() => navigation.navigate('Verification')} />}
+        </View>}
       </View>
 
       <Information title="Хувийн мэдээлэл" entries={[
@@ -83,9 +85,10 @@ export default function ProfileScreen({ navigation }) {
         ['Регистр', user?.regnum], ['Баркод', user?.barcode], ['Төлөв', user?.status],
       ]} />
       <Information title="Холбоо барих ба сургууль" entries={[
-        ['Утас', user?.phone1], ['Нэмэлт утас', user?.phone2],
-        ['Аймаг / Хот', user?.city], ['Сум / Дүүрэг', user?.soum], ['Сургууль', display(user?.surguuli) || display(user?.school)],
-        ['Бүлэг', user?.buleg], ['Төгсөлт', user?.onTugsult],
+        ['Утас', user?.phone1 || user?.phone], ['Нэмэлт утас', user?.phone2],
+        ['Аймаг / Хот', user?.city], ['Сум / Дүүрэг', user?.soum],
+        ['Сургууль', display(university ? user?.school_id?.name : user?.surguuli) || display(user?.school)],
+        ['Бүлэг', university ? user?.class_id?.name : user?.buleg], ['Төгсөлт', user?.onTugsult],
       ]} />
 
       <View className="mt-4">

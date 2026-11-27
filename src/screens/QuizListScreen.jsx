@@ -1,37 +1,81 @@
 import React, { useCallback, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import colors from '../ui/colors.cjs';
+import { Pressable, View } from 'react-native';
+import { Text } from '../ui/Typography';
 import { useFocusEffect } from '@react-navigation/native';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import PageIntro from '../components/PageIntro';
+import Ionicons from '../ui/Ionicons';
 import CollectionState from '../components/CollectionState';
 import FormInput from '../components/FormInput';
 import BottomNavigationBar from '../components/BottomNavigationBar';
 import ScreenWrapper from '../components/ScreenWrapper';
 import InlineNotice from '../components/InlineNotice';
+import ChoiceTabs from '../components/ChoiceTabs';
+import CustomButton from '../components/CustomButton';
 import { useAuth } from '../context/AuthContext';
 import { useLearningActivity } from '../context/LearningActivityContext';
 import API from '../services/api';
+import { groupMyQuizzes } from '../services/quizEnrollment';
+import { formatQuizDate } from '../services/quizDetails';
 
 const EXAM_TYPE = 'ЭЕШ-ын сорил';
-const statusLabels = { 'Хуваарилсан': 'Эхлэх', 'Ажиллаж байна': 'Үргэлжлүүлэх', 'Дууссан': 'Дүн харах' };
+const statusLabels = { 'Хуваарилсан': 'Бүртгүүлсэн', 'Ажиллаж байна': 'Ажиллаж байна', 'Дууссан': 'Дууссан' };
+const quizTabs = [['all', 'Бүх сорил'], ['mine', 'Миний сорил']];
 const newestFirst = (a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0);
 
-const formatDate = (value) => {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat('mn-MN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
-};
-
-export default function QuizListScreen({ navigation }) {
+export default function QuizListScreen({ navigation, route }) {
   const { token } = useAuth();
-  const { exams: myExams, refresh } = useLearningActivity();
+  const { exams: myExams, refresh, loading, examError } = useLearningActivity();
+  const requestedTab = route.params?.tab;
+  const [tab, setTab] = useState(requestedTab === 'mine' ? 'mine' : 'all');
+  useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
+  useFocusEffect(useCallback(() => {
+    if (requestedTab !== 'mine' && requestedTab !== 'all') return;
+    setTab(requestedTab);
+    navigation.setParams({ tab: undefined });
+  }, [navigation, requestedTab]));
+
+  return (
+    <ScreenWrapper scroll bottomBar={<BottomNavigationBar active="quiz" navigation={navigation} />}>
+      <ChoiceTabs label="Сорилын жагсаалт" options={quizTabs} value={tab} onChange={setTab} />
+      {tab === 'mine' ? (
+        <MyQuizzes exams={myExams} loading={loading} error={examError} refresh={refresh}
+          onBrowse={() => setTab('all')} onOpen={(examId) => navigation.navigate('Quiz', { examId })} />
+      ) : <PublicQuizzes navigation={navigation} token={token} myExams={myExams} />}
+    </ScreenWrapper>
+  );
+}
+
+function MyQuizzes({ exams, loading, error, refresh, onBrowse, onOpen }) {
+  const { completed, working, assigned } = groupMyQuizzes(exams);
+  if (!exams && loading) return <CollectionState state="loading" title="Миний сорилыг ачаалж байна…" />;
+  if (!exams && error) return <CollectionState state="error" title="Миний сорилыг ачаалж чадсангүй" action={() => refresh()} />;
+
+  return (
+    <>
+      {error && <CollectionState state="error" title="Сорилуудыг шинэчилж чадсангүй"
+        detail="Сүүлд ачаалсан жагсаалтыг харуулж байна." action={() => refresh()} />}
+      <Text accessibilityRole="header" className="mb-2 text-lg font-extrabold text-ink">Дууссан сорил ({completed.length})</Text>
+      {completed.length ? (
+        <View className="mb-4 gap-3">
+          {completed.map((exam) => <QuizCard key={exam._id} exam={exam} status={exam.status} onOpen={onOpen} showCompletion />)}
+        </View>
+      ) : (
+        <CollectionState state="empty" title="Одоогоор дуусгасан сорил алга"
+          actionLabel={working.length || assigned.length ? undefined : 'Бүх сорил үзэх'}
+          action={working.length || assigned.length ? undefined : onBrowse} />
+      )}
+      {[[working, 'Үргэлжлүүлэх сорил'], [assigned, 'Бүртгүүлсэн сорил']].map(([items, title]) => items.length > 0 && (
+        <View key={title} className="mb-4 gap-3">
+          <Text accessibilityRole="header" className="text-lg font-extrabold text-ink">{title} ({items.length})</Text>
+          {items.map((exam) => <QuizCard key={exam._id} exam={exam} status={exam.status} onOpen={onOpen} />)}
+        </View>
+      ))}
+      {!error && <CustomButton compact title="Жагсаалт шинэчлэх" variant="outline" onPress={() => refresh()} loading={loading} />}
+    </>
+  );
+}
+
+function PublicQuizzes({ navigation, token, myExams }) {
   const [types, setTypes] = useState([EXAM_TYPE]);
   const [category, setCategory] = useState(EXAM_TYPE);
   const [typeError, setTypeError] = useState(false);
@@ -43,7 +87,6 @@ export default function QuizListScreen({ navigation }) {
   const [subject, setSubject] = useState('');
   const [retry, setRetry] = useState(0);
   const loadExams = () => setRetry((value) => value + 1);
-  useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
   useFocusEffect(useCallback(() => {
     const controller = new AbortController();
     API.getExamTypes(token, controller.signal).then((items) => {
@@ -88,11 +131,7 @@ export default function QuizListScreen({ navigation }) {
   );
 
   return (
-    <ScreenWrapper
-      scroll
-      bottomBar={<BottomNavigationBar active="quiz" navigation={navigation} />}
-    >
-      <PageIntro title="Сорилууд" icon="document-text-outline" />
+    <>
       <FilterChoices label="Сорилын ангилал" options={types} value={category} onChange={(value) => {
         if (value === category) return;
         setExams([]);
@@ -112,7 +151,7 @@ export default function QuizListScreen({ navigation }) {
           <Ionicons name="qr-code-outline" size={21} color="#ffffff" />
         </View>
         <Text className="min-w-0 flex-1 font-extrabold text-brand-950">QR кодоор сорилд орох</Text>
-        <Ionicons name="arrow-forward" size={19} color="#2b459f" />
+        <Ionicons name="arrow-forward" size={19} color={colors.brand[800]} />
       </Pressable>
 
       {exams.length > 0 && (
@@ -124,7 +163,7 @@ export default function QuizListScreen({ navigation }) {
           </Text>
         </View>
       )}
-      {error && (
+      {!!error && (
         <CollectionState state="error" title="Сорил ачаалж чадсангүй" detail={error} action={loadExams} />
       )}
       {loading && !exams.length ? (
@@ -137,60 +176,47 @@ export default function QuizListScreen({ navigation }) {
           actionLabel="Шүүлтүүр арилгах" action={() => { setQuery(''); setSubject(''); }} />
       ) : (
         <View className="gap-3">
-          {filtered.map((exam) => {
-            const date = formatDate(exam?.examDate);
-            const status = myStatuses.get(String(exam._id));
-            const actionLabel = status === 'Дууссан' || status === 'Ажиллаж байна' ? statusLabels[status]
-              : exam.isActive === false ? 'Хаалттай' : statusLabels[status] || 'Бүртгүүлэх';
-            return (
-              <Pressable
-                key={exam?._id}
-                accessibilityRole="button"
-                accessibilityLabel={`${exam.name || category}. ${actionLabel}`}
-                onPress={() => navigation.navigate('Quiz', { examId: exam?._id })}
-                className="rounded-[22px] border border-line bg-white p-4 active:bg-brand-50"
-              >
-                <View className="flex-row items-start justify-between gap-3">
-                  <View className="min-w-0 flex-1">
-                    <Text className="text-lg font-extrabold text-ink">
-                      {exam?.name || category}
-                    </Text>
-                    {!!exam?.lessonName && (
-                      <Text className="mt-1 text-sm font-semibold text-brand-700">
-                        {exam.lessonName}
-                      </Text>
-                    )}
-                  </View>
-                  <View className="h-9 w-9 items-center justify-center rounded-full bg-brand-50"><Ionicons name="arrow-forward" size={19} color="#2b459f" /></View>
-                </View>
-
-                <View className="mt-4 flex-row flex-wrap gap-x-5 gap-y-2">
-                  {!!exam?.examTime && (
-                    <Text className="text-sm text-slate-600">
-                      <Ionicons name="time-outline" size={14} color="#64748b" />{' '}
-                      {exam.examTime} минут
-                    </Text>
-                  )}
-                  {!!date && (
-                    <Text className="text-sm text-slate-600">
-                      <Ionicons name="calendar-outline" size={14} color="#64748b" /> {date}
-                    </Text>
-                  )}
-                </View>
-
-                <View className="mt-3 flex-row">
-                  <Text className={`rounded-full px-2.5 py-1 text-xs font-bold ${exam.isActive === false
-                    ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-900'}`}>
-                    {actionLabel}
-                  </Text>
-                </View>
-              </Pressable>
-            );
-          })}
+          {filtered.map((exam) => <QuizCard key={exam._id} exam={exam} fallbackTitle={category}
+            status={myStatuses.get(String(exam._id))} onOpen={(examId) => navigation.navigate('Quiz', { examId })} />)}
         </View>
       )}
 
-    </ScreenWrapper>
+    </>
+  );
+}
+
+function QuizCard({ exam, status, fallbackTitle = 'Сорил', onOpen, showCompletion = false }) {
+  const date = formatQuizDate(showCompletion ? exam.completedAt : exam.examDate);
+  const closed = status !== 'Дууссан' && status !== 'Ажиллаж байна' && exam.isActive === false;
+  const statusLabel = closed ? 'Хаалттай' : statusLabels[status];
+  const title = exam.name || fallbackTitle;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={[title, statusLabel, 'Дэлгэрэнгүй'].filter(Boolean).join('. ')}
+      onPress={() => onOpen(exam._id)} className="rounded-2xl border border-line bg-white p-4 active:bg-brand-50">
+      <View className="flex-row items-start justify-between gap-3">
+        <View className="min-w-0 flex-1">
+          <Text className="text-lg font-extrabold text-ink">{title}</Text>
+          {!!exam.lessonName && <Text className="mt-1 text-sm font-semibold text-brand-700">{exam.lessonName}</Text>}
+        </View>
+        <View className="h-9 w-9 items-center justify-center rounded-full bg-brand-50">
+          <Ionicons name={showCompletion ? 'checkmark-done-outline' : 'arrow-forward'} size={19} color={colors.brand[800]} />
+        </View>
+      </View>
+      {(!!exam.examTime || !!date) && <View className="mt-3 flex-row flex-wrap gap-x-5 gap-y-2">
+        {!!exam.examTime && <Text className="text-sm text-slate-600">
+          <Ionicons name="time-outline" size={14} color="#64748b" /> {exam.examTime} минут
+        </Text>}
+        {!!date && <Text className="text-sm text-slate-600">
+          <Ionicons name="calendar-outline" size={14} color="#64748b" /> {showCompletion ? `Дуусгасан ${date}` : date}
+        </Text>}
+      </View>}
+      <View className="mt-3 flex-row items-center justify-between gap-2">
+        <Text className="text-sm font-extrabold text-brand-800">Дэлгэрэнгүй</Text>
+        {!!statusLabel && <Text className={`rounded-full px-2.5 py-1 text-xs font-bold ${closed ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-900'}`}>
+          {statusLabel}
+        </Text>}
+      </View>
+    </Pressable>
   );
 }
 
@@ -201,8 +227,8 @@ function FilterChoices({ label, options, value, onChange }) {
       <View accessibilityRole="radiogroup" accessibilityLabel={label} className="flex-row flex-wrap gap-2">
         {options.map((option) => (
           <Pressable key={option} accessibilityRole="radio" accessibilityState={{ checked: option === value }}
-            onPress={() => onChange(option)} className={`min-h-[44px] justify-center rounded-2xl px-3 ${option === value ? 'bg-brand-950' : 'border border-line bg-white'}`}>
-            <Text className={`text-sm font-bold ${option === value ? 'text-white' : 'text-slate-700'}`}>{option || 'Бүгд'}</Text>
+            onPress={() => onChange(option)} className={`min-h-[44px] justify-center rounded-xl border px-3 ${option === value ? 'border-brand-200 bg-brand-100' : 'border-line bg-white'}`}>
+            <Text className={`text-sm font-bold ${option === value ? 'text-brand-800' : 'text-slate-700'}`}>{option || 'Бүгд'}</Text>
           </Pressable>
         ))}
       </View>
